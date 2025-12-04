@@ -1,0 +1,24 @@
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('electronAPI', {
+    getPrinters: () => ipcRenderer.invoke('get-printers'),
+    printZPL: (printerName, zplCode) => ipcRenderer.send('print-zpl', printerName, zplCode),
+    onPrintStatus: (callback) => ipcRenderer.on('print-status', (event, message) => callback(message)),
+    previewZPL: (zplCode) => ipcRenderer.invoke('preview-zpl', zplCode),
+    get_data_codigo_barra: () => ipcRenderer.invoke('get_data_codigo_barras'),
+    get_data_codigo_qr: () => ipcRenderer.invoke('get_data_codigo_qr'),
+    printZPLQR: (printerName, zplCode) => ipcRenderer.send('print-qr-zpl', printerName, zplCode),
+    setPrinter: (printerName) => ipcRenderer.invoke('set-printer', printerName),
+    previewZPLQR: (zplCode) => ipcRenderer.invoke('preview-zpl-qr', zplCode),
+    getOc: (NumOc) => ipcRenderer.invoke('get-detalle-oc', NumOc),
+    getBodegas: () => ipcRenderer.invoke('get-bodegas'),
+    getRepuestoBodegas: () => ipcRenderer.invoke('get-repuesto-bodegas'),
+    crearSolicitudRepuesto: (solicitud) => ipcRenderer.invoke('crear-solicitud-repuesto', solicitud),
+    
+    // Home Assistant API
+    homeAssistantUnlock: () => ipcRenderer.invoke('home-assistant-unlock'),
+    homeAssistantLock: () => ipcRenderer.invoke('home-assistant-lock'),
+    homeAssistantGetStatus: () => ipcRenderer.invoke('home-assistant-get-status'),
+    homeAssistantConnect: () => ipcRenderer.invoke('home-assistant-connect'),
+
+});

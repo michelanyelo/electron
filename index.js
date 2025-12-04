@@ -1,0 +1,665 @@
+const { app, BrowserWindow, ipcMain } = require("electron");
+const path = require("path");
+const printer = require("@thesusheer/electron-printer");
+let mainWindow;
+const basePath =
+  process.env.NODE_ENV === "development" ? __dirname : process.resourcesPath;
+const axios = require("axios");
+const { get_data_cliente } = require("./services/data_codigo_barra");
+const { get_tottus_zpl } = require("./etiquetas/tottus");
+const { get_rendic_zpl } = require("./etiquetas/rendic");
+const { get_data_productor } = require("./services/data_codigo_qr");
+const { get_walmart_zpl } = require("./etiquetas/walmart");
+const { get_cencosud_zpl } = require("./etiquetas/cencosud");
+const { get_data_oc } = require("./services/data_oc");
+const { get_all_bodegas } = require("./services/data_bodega");
+const { get_all_repuesto_bodegas } = require("./services/data_bodega_repuesto");
+const { getHomeAssistantService } = require("./services/homeAssistantService");
+
+let clientes;
+let tipo_cliente;
+let productores;
+let productos;
+let data;
+
+let qr_productores;
+let qr_data;
+
+let impresora_seleccionada = "";
+
+function createWindow() {
+  mainWindow = new BrowserWindow({
+    width: 1200,
+    height: 800,
+    icon: path.join(__dirname, "build/icons/LogoMin.png"),
+    webPreferences: {
+      nodeIntegration: false,
+      contextIsolation: true,
+      preload: path.join(__dirname, "preload.js"),
+    },
+    autoHideMenuBar: true,
+  });
+  // Ruta al icono para la ventana
+
+  mainWindow.loadFile(
+    path.join(
+      __dirname,
+      "..",
+      "angular",
+      "dist",
+      "sysmant_metrica_op",
+      "browser",
+      "index.html"
+    )
+  );
+  // mainWindow.loadFile(path.join(__dirname, 'build_angular/index.html'));
+  // mainWindow.webContents.openDevTools(); // Descomenta para depurar
+}
+
+app.whenReady().then(async () => {
+  createWindow();
+  await get_data_codigo_barras();
+  await get_data_codigo_qr();
+  const bodegas = await get_all_bodegas();
+  console.log(bodegas);
+  const repuesto_bodegas = await get_all_repuesto_bodegas();
+  console.log(repuesto_bodegas);
+
+  // Inicializar Home Assistant Service
+  const haService = getHomeAssistantService();
+  try {
+    await haService.connect();
+    console.log('Home Assistant conectado exitosamente');
+  } catch (error) {
+    console.error('Error al conectar con Home Assistant:', error.message);
+    console.log('La aplicación continuará sin la integración de Home Assistant');
+  }
+  // Escuchar el evento del frontend para obtener la lista de datos para formulario codigo de barras
+  ipcMain.handle("get_data_codigo_barras", async () => {
+    try {
+      return { data, clientes, productores, productos, tipo_cliente };
+    } catch (error) {
+      return error;
+    }
+  });
+
+  ipcMain.handle("get_data_codigo_qr", async () => {
+    try {
+      return { qr_data, qr_productores };
+    } catch (error) {
+      return error;
+    }
+  });
+
+  // Escuchar el evento del frontend para obtener la lista de impresoras
+  ipcMain.handle("get-printers", async () => {
+    try {
+      const printers = await printer.getPrinters();
+      const patronUSB = /USB.*/;
+      let impresoras_usb = printers.filter((impresora) =>
+        patronUSB.test(impresora.portName)
+      );
+      impresora_seleccionada = impresoras_usb[0].name;
+
+      return printers;
+    } catch (error) {
+      console.error("Error al obtener impresoras:", error);
+      return [];
+    }
+  });
+
+  ipcMain.handle("set-printer", async (event, printerName) => {
+    try {
+      impresora_seleccionada = printerName;
+    } catch (error) {
+      console.error("Error al obtener impresoras:", error);
+    }
+  });
+
+  ipcMain.on("print-qr-zpl", async (event, printerName, dataToPrint) => {
+    // let zplCode =
+    //     `
+    //     ^XA
+    //     ^CI28
+    //         ~SD30
+    //         ^CF0,40
+    //         ^FO130,30^FD${dataToPrint.nombre_producto}^FS
+    //         ^FO250,80^BQN,2,7^FN1
+    //         ^FH^FD   {"Productor":"${dataToPrint.productor}","CodSoftland":"${dataToPrint.producto}","FechaElab":"${dataToPrint.fecha_elaboracion}"}^FS
+    //         ^CF0,40
+    //         ^FO80,470^FD${dataToPrint.nombre_productor}^FS
+    //         ^FO450,470^FD${dataToPrint.fecha_elaboracion}^FS
+    //     ^XZ
+    // `
+
+    let finalZPL = "";
+    for (const item of dataToPrint) {
+      let cliente_dim = 40;
+      if (item.cliente.length > 15) {
+        cliente_dim = 25;
+      }
+
+      let productor_dim = 36;
+      let productor_x = 250;
+      if (item.productor.length > 16) {
+        productor_dim = 25;
+        productor_x = 190;
+      }
+
+      let centra_descr = 200;
+      let size = 43;
+      if (item.producto.length > 19 && item.producto.length < 25) {
+        centra_descr = 120;
+      } else if (item.producto.length >= 25 && item.producto.length < 29) {
+        centra_descr = 100;
+      } else if (item.producto.length >= 29) {
+        centra_descr = 50;
+        size = 30;
+      }
+
+      let zplCode = `
+                    ^XA
+                        ~SD30
+                        
+                        ^FO280,20^BQN,2,7^FN1
+                        ^FH^FD   {"1P":"${item.codigo_productor}","2C":"${
+        item.codigo
+      }","3F":"${new Date(item.fecha_elab).toLocaleDateString()}","4C":"${
+        item.rut_cliente
+      }","5O":"${item.numero_oc}"}^FS            
+                        ^CI28
+
+                        ^CF0,${size}
+                        ^FO${centra_descr},30^FD${item.producto}^FS
+
+
+                        ^CF0,20
+                        ^FO45,170^FDNUMERO OC:${
+                          item.numero_oc
+                        }^FS                  
+                        ^CF0,${cliente_dim}
+                        ^FO45,500^FD${item.cliente}^FS                
+                        ^FO580,500^FD${new Date(
+                          item.fecha_elab
+                        ).toLocaleDateString()}^FS
+
+                        ^CF0,${productor_dim}
+                        ^FO${productor_x},450^FD${
+        item.productor
+      }^FS                 
+                    ^XZ
+            `;
+      // Append the ZPL code for the specified quantity
+      for (let i = 0; i < item.cantidadEtiquetas; i++) {
+        finalZPL += zplCode;
+      }
+    }
+
+    try {
+      printer.printDirect({
+        data: finalZPL,
+        printer: impresora_seleccionada.trim(),
+        type: "RAW", // ZPL es RAW
+        success: (jobId) => {
+          console.log(`Impresión enviada, ID: ${jobId}`);
+          // event.sender.send('print-status', { success: true, message: 'Impresión enviada correctamente.' });
+          return true;
+        },
+        error: (err) => {
+          console.error(`Error al imprimir: ${err}`);
+          // event.sender.send('print-status', { success: false, message: `Error al imprimir: ${err}` });
+          return err;
+        },
+      });
+      event.sender.send("print-status", {
+        success: true,
+        message: "Impresión enviada correctamente.",
+      });
+    } catch (error) {
+      console.error("Error al imprimir:", error);
+      event.sender.send("print-status", {
+        success: false,
+        message: `Error al imprimir: ${error.message}`,
+      });
+    }
+  });
+
+  ipcMain.handle(
+    "preview-zpl-qr",
+    async (event, dataToPrint, dpmm, width, height) => {
+      // Parámetros por defecto si no se proporcionan
+      const printerDensity = dpmm || "8dpmm";
+      const labelWidth = width || "3.937"; // en pulgadas
+      const labelHeight = height || "2.756"; // en pulgadas
+
+      let cliente_dim = 40;
+      if (dataToPrint.item.cliente.length > 15) {
+        cliente_dim = 25;
+      }
+
+      let productor_dim = 36;
+      let productor_x = 250;
+      if (dataToPrint.item.productor.length > 16) {
+        productor_dim = 25;
+        productor_x = 190;
+      }
+
+      // ^FH^FD   {"1P":"76530620","2C":"011001","3F":"23/10/2025","4C":"81201000","5O":"37337"}^FS
+
+      let zplCode = `
+                             
+                          
+                ^XA
+                    ^CI28
+                    ~SD30
+                    ^CF0,35
+                    ^FO130,30^FD${dataToPrint.item.producto}^FS
+                    ^FO280,130^BQN,2,7^FN
+                    ^FH^FD   {"1P":"${
+                      dataToPrint.item.codigo_productor
+                    }","2C":"${dataToPrint.item.codigo}","3F":"${new Date(
+        dataToPrint.item.fecha_elab
+      ).toLocaleDateString()}","4C":"${dataToPrint.item.rut_cliente}","5O":"${
+        dataToPrint.item.numero_oc
+      }"}^FS            
+
+                    ^CF0,20
+                    ^FO25,170^FDNUMERO OC:${
+                      dataToPrint.item.numero_oc
+                    }^FS                  
+                    ^CF0,${cliente_dim}
+                    ^FO25,490^FD${dataToPrint.item.cliente}^FS                
+                    ^FO550,490^FD${new Date(
+                      dataToPrint.item.fecha_elab
+                    ).toLocaleDateString()}^FS
+
+                    ^CF0,${productor_dim}
+                    ^FO${productor_x},420^FD${
+        dataToPrint.item.productor
+      }^FS                 
+                ^XZ
+        `;
+
+      try {
+        const response = await axios.post(
+          `http://api.labelary.com/v1/printers/${printerDensity}/labels/${labelWidth}x${labelHeight}/0/`,
+          zplCode,
+          {
+            headers: {
+              "Content-Type": "application/x-www-form-urlencoded",
+              Accept: "image/png",
+            },
+            responseType: "arraybuffer",
+          }
+        );
+
+        // Convierte los datos binarios de la imagen a una cadena Base64
+        const imageBase64 = Buffer.from(response.data, "binary").toString(
+          "base64"
+        );
+        return `data:image/png;base64,${imageBase64}`;
+      } catch (error) {
+        console.error("Error al previsualizar ZPL:", error.message);
+        if (error.response) {
+          console.error("Response status:", error.response.status);
+          // La respuesta de la API puede contener un mensaje de error legible
+          console.error(
+            "Response data:",
+            Buffer.from(error.response.data).toString()
+          );
+        }
+        return null;
+      }
+    }
+  );
+
+  ipcMain.handle(
+    "preview-zpl",
+    async (event, dataToPrint, dpmm, width, height) => {
+      // Parámetros por defecto si no se proporcionan
+      const printerDensity = dpmm || "8dpmm";
+      const labelWidth = width || "3.937"; // en pulgadas
+      const labelHeight = height || "2.756"; // en pulgadas
+
+      let zplCode = "";
+      console.log(dataToPrint);
+
+      switch (dataToPrint.cliente) {
+        case "TOTTUS":
+          zplCode = await get_tottus_zpl(
+            dataToPrint.granel,
+            dataToPrint.fecha_vencimiento,
+            dataToPrint.producto,
+            dataToPrint.capacidad,
+            dataToPrint.formato,
+            dataToPrint.dun
+          );
+          break;
+        case "SMU":
+          zplCode = await get_rendic_zpl(
+            dataToPrint.granel,
+            dataToPrint.fecha_vencimiento,
+            dataToPrint.producto,
+            dataToPrint.capacidad,
+            dataToPrint.formato,
+            dataToPrint.dun
+          );
+          break;
+        case "WALMART":
+          zplCode = await get_walmart_zpl(
+            dataToPrint.fecha_vencimiento,
+            dataToPrint.producto,
+            dataToPrint.capacidad,
+            dataToPrint.formato,
+            dataToPrint.dun,
+            dataToPrint.fecha_entrega
+          );
+          break;
+        case "CENCOSUD":
+          zplCode = await get_cencosud_zpl(
+            dataToPrint.fecha_vencimiento,
+            dataToPrint.granel,
+            dataToPrint.food_service,
+            dataToPrint.fecha_entrega,
+            dataToPrint.producto,
+            dataToPrint.capacidad,
+            dataToPrint.formato,
+            dataToPrint.dun,
+            dataToPrint.codigo_cliente
+          );
+          break;
+        default:
+          zplCode = await get_walmart_zpl(
+            dataToPrint.fecha_vencimiento,
+            dataToPrint.producto,
+            dataToPrint.capacidad,
+            dataToPrint.formato,
+            dataToPrint.dun,
+            dataToPrint.fecha_entrega
+          );
+          break;
+      }
+
+      try {
+        const response = await axios.post(
+          `http://api.labelary.com/v1/printers/${printerDensity}/labels/${labelWidth}x${labelHeight}/0/`,
+          zplCode,
+          {
+            headers: {
+              "Content-Type": "application/x-www-form-urlencoded",
+              Accept: "image/png",
+            },
+            responseType: "arraybuffer",
+          }
+        );
+
+        // Convierte los datos binarios de la imagen a una cadena Base64
+        const imageBase64 = Buffer.from(response.data, "binary").toString(
+          "base64"
+        );
+        return `data:image/png;base64,${imageBase64}`;
+      } catch (error) {
+        console.error("Error al previsualizar ZPL:", error.message);
+        if (error.response) {
+          console.error("Response status:", error.response.status);
+          // La respuesta de la API puede contener un mensaje de error legible
+          console.error(
+            "Response data:",
+            Buffer.from(error.response.data).toString()
+          );
+        }
+        return null;
+      }
+    }
+  );
+
+  // Escuchar el evento del frontend para imprimir una etiqueta
+  ipcMain.on("print-zpl", async (event, printerName, dataToPrint) => {
+    let zplCode = "";
+
+    switch (dataToPrint.cliente) {
+      case "TOTTUS":
+        zplCode = await get_tottus_zpl(
+          dataToPrint.granel,
+          dataToPrint.fecha_vencimiento,
+          dataToPrint.producto,
+          dataToPrint.capacidad,
+          dataToPrint.formato,
+          dataToPrint.dun
+        );
+        break;
+      case "SMU":
+        zplCode = await get_rendic_zpl(
+          dataToPrint.granel,
+          dataToPrint.fecha_vencimiento,
+          dataToPrint.producto,
+          dataToPrint.capacidad,
+          dataToPrint.formato,
+          dataToPrint.dun
+        );
+        break;
+      case "WALMART":
+        zplCode = await get_walmart_zpl(
+          dataToPrint.fecha_vencimiento,
+          dataToPrint.producto,
+          dataToPrint.capacidad,
+          dataToPrint.formato,
+          dataToPrint.dun,
+          dataToPrint.fecha_entrega
+        );
+        break;
+      case "CENCOSUD":
+        zplCode = await get_cencosud_zpl(
+          dataToPrint.fecha_vencimiento,
+          dataToPrint.granel,
+          dataToPrint.food_service,
+          dataToPrint.fecha_entrega,
+          dataToPrint.producto,
+          dataToPrint.capacidad,
+          dataToPrint.formato,
+          dataToPrint.dun,
+          dataToPrint.codigo_cliente
+        );
+        break;
+      default:
+        zplCode = await get_walmart_zpl(
+          dataToPrint.fecha_vencimiento,
+          dataToPrint.producto,
+          dataToPrint.capacidad,
+          dataToPrint.formato,
+          dataToPrint.dun,
+          dataToPrint.fecha_entrega
+        );
+        break;
+    }
+
+    let finalZPL = "";
+    // Append the ZPL code for the specified quantity
+    for (let i = 0; i < dataToPrint.cantidad; i++) {
+      finalZPL += zplCode;
+    }
+
+    try {
+      printer.printDirect({
+        data: finalZPL,
+        printer: impresora_seleccionada.trim(),
+        type: "RAW", // ZPL es RAW
+        success: (jobId) => {
+          console.log(`Impresión enviada, ID: ${jobId}`);
+          // event.sender.send('print-status', { success: true, message: 'Impresión enviada correctamente.' });
+          return true;
+        },
+        error: (err) => {
+          console.error(`Error al imprimir: ${err}`);
+          // event.sender.send('print-status', { success: false, message: `Error al imprimir: ${err}` });
+          return err;
+        },
+      });
+      event.sender.send("print-status", {
+        success: true,
+        message: "Impresión enviada correctamente.",
+      });
+    } catch (error) {
+      console.error("Error al imprimir:", error);
+      event.sender.send("print-status", {
+        success: false,
+        message: `Error al imprimir: ${error.message}`,
+      });
+    }
+  });
+
+  ipcMain.handle("get-detalle-oc", async (event, numOc) => {
+    // Parámetros por defecto si no se proporciona
+
+    try {
+      return await get_data_oc(numOc);
+    } catch (error) {
+      console.error("Error al previsualizar ZPL:", error.message);
+      if (error.response) {
+        console.error("Response status:", error.response.status);
+        // La respuesta de la API puede contener un mensaje de error legible
+        console.error(
+          "Response data:",
+          Buffer.from(error.response.data).toString()
+        );
+      }
+      return null;
+    }
+  });
+
+  // Handlers para bodega-repuesto
+  ipcMain.handle("get-bodegas", async () => {
+    try {
+      const result = await get_all_bodegas();
+      return result;
+    } catch (error) {
+      console.error("Error al obtener bodegas:", error);
+      return { bodegas: [], error: error.message };
+    }
+  });
+
+  ipcMain.handle("get-repuesto-bodegas", async () => {
+    try {
+      const result = await get_all_repuesto_bodegas();
+      return result;
+    } catch (error) {
+      console.error("Error al obtener repuesto-bodegas:", error);
+      return { repuesto_bodegas: [], error: error.message };
+    }
+  });
+
+  ipcMain.handle("crear-solicitud-repuesto", async (event, solicitud) => {
+    try {
+      // TODO: Implementar lógica para crear solicitud en la base de datos
+      console.log("Solicitud de repuesto recibida:", solicitud);
+      return { success: true, message: "Solicitud creada correctamente" };
+    } catch (error) {
+      console.error("Error al crear solicitud:", error);
+      return { success: false, error: error.message };
+    }
+  });
+
+  // Handlers para Home Assistant
+  ipcMain.handle("home-assistant-unlock", async () => {
+    try {
+      const haService = getHomeAssistantService();
+      
+      // Intentar con WebSocket primero
+      if (haService.getConnectionStatus()) {
+        const result = await haService.unlock();
+        return { success: true, method: 'websocket', result };
+      } else {
+        // Si WebSocket no está conectado, intentar con REST API
+        console.log('WebSocket no conectado, usando REST API');
+        const result = await haService.unlockViaRest();
+        return { success: true, method: 'rest', result };
+      }
+    } catch (error) {
+      console.error("Error al abrir chapa electrónica:", error);
+      return { success: false, error: error.message };
+    }
+  });
+
+  ipcMain.handle("home-assistant-lock", async () => {
+    try {
+      const haService = getHomeAssistantService();
+      
+      if (haService.getConnectionStatus()) {
+        const result = await haService.lock();
+        return { success: true, method: 'websocket', result };
+      } else {
+        // Fallback a REST API
+        const url = `${process.env.HA_BASE_URL}/api/services/lock/lock`;
+        const response = await axios.post(
+          url,
+          { entity_id: process.env.HA_LOCK_ENTITY },
+          {
+            headers: {
+              'Authorization': `Bearer ${process.env.HA_TOKEN}`,
+              'Content-Type': 'application/json'
+            }
+          }
+        );
+        return { success: true, method: 'rest', data: response.data };
+      }
+    } catch (error) {
+      console.error("Error al cerrar chapa electrónica:", error);
+      return { success: false, error: error.message };
+    }
+  });
+
+  ipcMain.handle("home-assistant-get-status", async () => {
+    try {
+      const haService = getHomeAssistantService();
+      const status = await haService.getLockStatus();
+      return { success: true, status };
+    } catch (error) {
+      console.error("Error al obtener estado de la chapa:", error);
+      return { success: false, error: error.message };
+    }
+  });
+
+  ipcMain.handle("home-assistant-connect", async () => {
+    try {
+      const haService = getHomeAssistantService();
+      await haService.connect();
+      return { success: true, connected: haService.getConnectionStatus() };
+    } catch (error) {
+      console.error("Error al conectar con Home Assistant:", error);
+      return { success: false, error: error.message };
+    }
+  });
+});
+
+app.on("window-all-closed", () => {
+  // Cerrar conexión de Home Assistant antes de salir
+  const haService = getHomeAssistantService();
+  haService.disconnect();
+  
+  if (process.platform !== "darwin") {
+    app.quit();
+  }
+});
+
+async function get_data_codigo_barras(params) {
+  try {
+    const _data = await get_data_cliente();
+    tipo_cliente = _data.tipo_cliente;
+    clientes = _data.clientes;
+    productores = _data.productores;
+    productos = _data.productos;
+    data = _data.data;
+  } catch (error) {
+    throw error(error);
+  }
+}
+
+async function get_data_codigo_qr(params) {
+  try {
+    const _data = await get_data_productor();
+    qr_productores = _data.productores;
+    qr_data = _data.data;
+  } catch (error) {
+    throw error(error);
+  }
+}
