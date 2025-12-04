@@ -20,5 +20,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     homeAssistantLock: () => ipcRenderer.invoke('home-assistant-lock'),
     homeAssistantGetStatus: () => ipcRenderer.invoke('home-assistant-get-status'),
     homeAssistantConnect: () => ipcRenderer.invoke('home-assistant-connect'),
+    
+    // Usuario API
+    getUsuarioById: (id_usuario) => ipcRenderer.invoke('get-usuario-by-id', id_usuario),
 
 });

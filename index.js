@@ -14,6 +14,7 @@ const { get_cencosud_zpl } = require("./etiquetas/cencosud");
 const { get_data_oc } = require("./services/data_oc");
 const { get_all_bodegas } = require("./services/data_bodega");
 const { get_all_repuesto_bodegas } = require("./services/data_bodega_repuesto");
+const { get_usuario_by_id } = require("./services/data_usuario");
 const { getHomeAssistantService } = require("./services/homeAssistantService");
 
 let clientes;
@@ -626,6 +627,21 @@ app.whenReady().then(async () => {
       return { success: true, connected: haService.getConnectionStatus() };
     } catch (error) {
       console.error("Error al conectar con Home Assistant:", error);
+      return { success: false, error: error.message };
+    }
+  });
+
+  // Handler para obtener usuario por ID (para login por QR)
+  ipcMain.handle("get-usuario-by-id", async (event, id_usuario) => {
+    try {
+      const usuario = await get_usuario_by_id(id_usuario);
+      if (usuario) {
+        return { success: true, usuario };
+      } else {
+        return { success: false, error: "Usuario no encontrado" };
+      }
+    } catch (error) {
+      console.error("Error al obtener usuario:", error);
       return { success: false, error: error.message };
     }
   });
