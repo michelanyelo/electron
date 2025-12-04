@@ -21,7 +21,7 @@ class HomeAssistantService {
    */
   getWebSocketUrl() {
     if (!this.baseUrl) {
-      throw new Error('HA_BASE_URL no está configurado en el archivo .env');
+      throw new Error('URL base de Home Assistant no está configurada');
     }
 
     // Convertir http:// a ws:// y https:// a wss://
@@ -210,15 +210,15 @@ class HomeAssistantService {
   }
 
   /**
-   * Abre la chapa electrónica (unlock)
+   * Abre la chapa electronica (unlock)
    */
   async unlock() {
     if (!this.lockEntity) {
-      throw new Error('HA_LOCK_ENTITY no está configurado en el archivo .env');
+      throw new Error('Entidad de la chapa electronica no está configurada');
     }
 
     try {
-      console.log(`Abriendo chapa electrónica: ${this.lockEntity}`);
+      console.log(`Abriendo chapa electronica: ${this.lockEntity}`);
       const result = await this.callService('lock', 'unlock', {
         entity_id: this.lockEntity
       });
@@ -231,15 +231,15 @@ class HomeAssistantService {
   }
 
   /**
-   * Cierra la chapa electrónica (lock)
+   * Cierra la chapa electronica (lock)
    */
   async lock() {
     if (!this.lockEntity) {
-      throw new Error('HA_LOCK_ENTITY no está configurado en el archivo .env');
+      throw new Error('Entidad de la chapa electronica no está configurada');
     }
 
     try {
-      console.log(`Cerrando chapa electrónica: ${this.lockEntity}`);
+      console.log(`Cerrando chapa electronica: ${this.lockEntity}`);
       const result = await this.callService('lock', 'lock', {
         entity_id: this.lockEntity
       });
