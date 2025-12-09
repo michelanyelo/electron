@@ -15,6 +15,9 @@ const { get_data_oc } = require("./services/data_oc");
 const { get_all_bodegas } = require("./services/data_bodega");
 const { get_all_repuesto_bodegas } = require("./services/data_bodega_repuesto");
 const { get_usuario_by_id } = require("./services/data_usuario");
+const { get_ot_by_id } = require("./services/data_ot");
+const { get_equipo_by_id } = require("./services/data_equipo");
+const { get_sugerencias_repuestos } = require("./services/data_sugerencias_repuestos");
 const { getHomeAssistantService } = require("./services/homeAssistantService");
 
 let clientes;
@@ -643,6 +646,47 @@ app.whenReady().then(async () => {
     } catch (error) {
       console.error("Error al obtener usuario:", error);
       return { success: false, error: error.message };
+    }
+  });
+
+  // Handler para obtener OT por ID
+  ipcMain.handle("get-ot-by-id", async (event, id_ot) => {
+    try {
+      const ot = await get_ot_by_id(id_ot);
+      if (ot) {
+        return { success: true, ot };
+      } else {
+        return { success: false, error: "OT no encontrada" };
+      }
+    } catch (error) {
+      console.error("Error al obtener OT:", error);
+      return { success: false, error: error.message };
+    }
+  });
+
+  // Handler para obtener equipo por ID
+  ipcMain.handle("get-equipo-by-id", async (event, id_equipo) => {
+    try {
+      const equipo = await get_equipo_by_id(id_equipo);
+      if (equipo) {
+        return { success: true, equipo };
+      } else {
+        return { success: false, error: "Equipo no encontrado" };
+      }
+    } catch (error) {
+      console.error("Error al obtener equipo:", error);
+      return { success: false, error: error.message };
+    }
+  });
+
+  // Handler para obtener sugerencias de repuestos basadas en histórico
+  // Recibe id_equipo (hardcodeado = 242) para buscar en todos los id_ot asociados
+  ipcMain.handle("get-sugerencias-repuestos", async (event, id_equipo) => {
+    try {
+      const sugerencias = await get_sugerencias_repuestos(id_equipo);
+      return { success: true, sugerencias };
+    } catch (error) {
+      return { success: false, error: error.message, sugerencias: [] };
     }
   });
 });
