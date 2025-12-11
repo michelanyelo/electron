@@ -29,6 +29,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     
     // Equipo API
     getEquipoById: (id_equipo) => ipcRenderer.invoke('get-equipo-by-id', id_equipo),
+    getAllEquipos: () => ipcRenderer.invoke('get-all-equipos'),
     
     // Sugerencias de Repuestos API (recibe id_equipo para buscar en todos los id_ot asociados)
     getSugerenciasRepuestos: (id_equipo) => ipcRenderer.invoke('get-sugerencias-repuestos', id_equipo),

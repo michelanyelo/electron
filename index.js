@@ -17,6 +17,7 @@ const { get_all_repuesto_bodegas } = require("./services/data_bodega_repuesto");
 const { get_usuario_by_id } = require("./services/data_usuario");
 const { get_ot_by_id } = require("./services/data_ot");
 const { get_equipo_by_id } = require("./services/data_equipo");
+const { get_all_equipos } = require("./services/data_list_equipos");
 const { get_sugerencias_repuestos } = require("./services/data_sugerencias_repuestos");
 const { getHomeAssistantService } = require("./services/homeAssistantService");
 
@@ -559,7 +560,8 @@ app.whenReady().then(async () => {
         id_repuesto: solicitud.id_repuesto,
         cantidad: solicitud.cantidad_solicitada,
         nom_repuesto: solicitud.nombre_repuesto || '',
-        id_ot: solicitud.id_ot || 0,
+        id_ot: solicitud.id_ot || null,
+        id_equipo: solicitud.id_equipo || null,
         id_usuario: solicitud.id_usuario,
         usuario: solicitud.usuario || ''
       });
@@ -572,7 +574,8 @@ app.whenReady().then(async () => {
           id_repuesto: solicitud.id_repuesto,
           cantidad: solicitud.cantidad_solicitada,
           nom_repuesto: solicitud.nombre_repuesto || '',
-          id_ot: solicitud.id_ot || 0,
+          id_ot: solicitud.id_ot || null,
+          id_equipo: solicitud.id_equipo || null,
           id_usuario: solicitud.id_usuario,
           usuario: solicitud.usuario || ''
         }
@@ -696,6 +699,17 @@ app.whenReady().then(async () => {
       }
     } catch (error) {
       console.error("Error al obtener OT:", error);
+      return { success: false, error: error.message };
+    }
+  });
+
+  // Handler para obtener todos los equipos
+  ipcMain.handle("get-all-equipos", async (event) => {
+    try {
+      const equipos = await get_all_equipos();
+      return { success: true, equipos };
+    } catch (error) {
+      console.error("Error en get-all-equipos:", error);
       return { success: false, error: error.message };
     }
   });
