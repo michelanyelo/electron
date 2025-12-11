@@ -554,12 +554,48 @@ app.whenReady().then(async () => {
 
   ipcMain.handle("crear-solicitud-repuesto", async (event, solicitud) => {
     try {
-      // TODO: Implementar lógica para crear solicitud en la base de datos
-      console.log("Solicitud de repuesto recibida:", solicitud);
-      return { success: true, message: "Solicitud creada correctamente" };
+      console.log('📤 Enviando solicitud al backend:', {
+        id_bodega: solicitud.id_bodega,
+        id_repuesto: solicitud.id_repuesto,
+        cantidad: solicitud.cantidad_solicitada,
+        nom_repuesto: solicitud.nombre_repuesto || '',
+        id_ot: solicitud.id_ot || 0,
+        id_usuario: solicitud.id_usuario,
+        usuario: solicitud.usuario || ''
+      });
+
+      // Llamar al endpoint del backend para crear el consumo
+      const response = await axios.post(
+        'http://localhost:3900/mantpurahoja/registro_inventario/addConcsumo_Repuesto_bodega',
+        {
+          id_bodega: solicitud.id_bodega,
+          id_repuesto: solicitud.id_repuesto,
+          cantidad: solicitud.cantidad_solicitada,
+          nom_repuesto: solicitud.nombre_repuesto || '',
+          id_ot: solicitud.id_ot || 0,
+          id_usuario: solicitud.id_usuario,
+          usuario: solicitud.usuario || ''
+        }
+      );
+      
+      console.log('✅ Respuesta del backend recibida:', response.data);
+      
+      const respuesta = { 
+        success: true, 
+        message: "Solicitud creada correctamente",
+        data: response.data
+      };
+      
+      console.log('📤 Enviando respuesta al frontend:', respuesta);
+      return respuesta;
     } catch (error) {
-      console.error("Error al crear solicitud:", error);
-      return { success: false, error: error.message };
+      console.error("❌ Error al crear solicitud:", error);
+      console.error("Error response:", error.response?.data);
+      console.error("Error message:", error.message);
+      return { 
+        success: false, 
+        error: error.response?.data?.message || error.response?.data?.error || error.message 
+      };
     }
   });
 
