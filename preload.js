@@ -33,5 +33,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
     
     // Sugerencias de Repuestos API (recibe id_equipo para buscar en todos los id_ot asociados)
     getSugerenciasRepuestos: (id_equipo) => ipcRenderer.invoke('get-sugerencias-repuestos', id_equipo),
+    
+    // QR Login desde móvil
+    receiveQrDataFromMobile: (qrData) => ipcRenderer.invoke('receive-qr-data-from-mobile', qrData),
+    onQrDataFromMobile: (callback) => ipcRenderer.on('qr-data-from-mobile', (event, data) => callback(data)),
+    
+    // QR Bodega (Sala Virtual)
+    getBodegaQrId: (id_bodega) => ipcRenderer.invoke('get-bodega-qr-id', id_bodega),
+    getBodegaBySalaId: (salaId) => ipcRenderer.invoke('get-bodega-by-sala-id', salaId),
 
 });

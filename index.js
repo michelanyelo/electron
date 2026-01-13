@@ -19,7 +19,8 @@ const { get_ot_by_id } = require("./services/data_ot");
 const { get_equipo_by_id } = require("./services/data_equipo");
 const { get_all_equipos } = require("./services/data_list_equipos");
 const { get_sugerencias_repuestos } = require("./services/data_sugerencias_repuestos");
-const { getHomeAssistantService } = require("./services/homeAssistantService");
+// const { getHomeAssistantService } = require("./services/homeAssistantService");
+const { getOrCreateBodegaId, getBodegaIdBySalaId } = require("./services/bodega_qr_service");
 
 let clientes;
 let tipo_cliente;
@@ -70,15 +71,15 @@ app.whenReady().then(async () => {
   const repuesto_bodegas = await get_all_repuesto_bodegas();
   console.log(repuesto_bodegas);
 
-  // Inicializar Home Assistant Service
-  const haService = getHomeAssistantService();
-  try {
-    await haService.connect();
-    console.log('Home Assistant conectado exitosamente');
-  } catch (error) {
-    console.error('Error al conectar con Home Assistant:', error.message);
-    console.log('La aplicación continuará sin la integración de Home Assistant');
-  }
+  // Inicializar Home Assistant Service - COMENTADO TEMPORALMENTE
+  // const haService = getHomeAssistantService();
+  // try {
+  //   await haService.connect();
+  //   console.log('Home Assistant conectado exitosamente');
+  // } catch (error) {
+  //   console.error('Error al conectar con Home Assistant:', error.message);
+  //   console.log('La aplicación continuará sin la integración de Home Assistant');
+  // }
   // Escuchar el evento del frontend para obtener la lista de datos para formulario codigo de barras
   ipcMain.handle("get_data_codigo_barras", async () => {
     try {
@@ -93,6 +94,31 @@ app.whenReady().then(async () => {
       return { qr_data, qr_productores };
     } catch (error) {
       return error;
+    }
+  });
+
+  // Handler para recibir datos del QR desde la app móvil
+  ipcMain.handle("receive-qr-data-from-mobile", async (event, qrData) => {
+    try {
+      console.log('Datos QR recibidos desde móvil:', qrData);
+      
+      // Validar que tenga los campos necesarios
+      if (!qrData || !qrData.ot || !qrData.equipo || !qrData.id_usuario) {
+        return { 
+          success: false, 
+          error: 'Datos incompletos. Se requieren: ot, equipo, id_usuario' 
+        };
+      }
+
+      // Enviar los datos al renderer (Angular) para que genere el QR
+      if (mainWindow && mainWindow.webContents) {
+        mainWindow.webContents.send('qr-data-from-mobile', qrData);
+      }
+
+      return { success: true, message: 'Datos QR recibidos y enviados al frontend' };
+    } catch (error) {
+      console.error('Error al recibir datos QR desde móvil:', error);
+      return { success: false, error: error.message };
     }
   });
 
@@ -553,6 +579,47 @@ app.whenReady().then(async () => {
     }
   });
 
+  // Handler para generar o obtener ID única de bodega (sala virtual) para QR
+  ipcMain.handle("get-bodega-qr-id", async (event, id_bodega) => {
+    try {
+      if (!id_bodega) {
+        return { success: false, error: "ID de bodega requerido" };
+      }
+      const salaId = getOrCreateBodegaId(id_bodega);
+      return { success: true, salaId, id_bodega };
+    } catch (error) {
+      console.error("Error al generar ID de bodega para QR:", error);
+      return { success: false, error: error.message };
+    }
+  });
+
+  // Handler para obtener bodega por ID de sala (cuando se escanea el QR)
+  ipcMain.handle("get-bodega-by-sala-id", async (event, salaId) => {
+    try {
+      if (!salaId) {
+        return { success: false, error: "ID de sala requerido" };
+      }
+      const id_bodega = getBodegaIdBySalaId(salaId);
+      if (id_bodega === null) {
+        return { success: false, error: "Bodega no encontrada para esta ID de sala" };
+      }
+      
+      // Obtener información completa de la bodega
+      const bodegasResult = await get_all_bodegas();
+      if (bodegasResult.bodegas) {
+        const bodega = bodegasResult.bodegas.find(b => b.id_bodega === id_bodega);
+        if (bodega) {
+          return { success: true, bodega, id_bodega };
+        }
+      }
+      
+      return { success: false, error: "Bodega no encontrada" };
+    } catch (error) {
+      console.error("Error al obtener bodega por ID de sala:", error);
+      return { success: false, error: error.message };
+    }
+  });
+
   ipcMain.handle("crear-solicitud-repuesto", async (event, solicitud) => {
     try {
       console.log('📤 Enviando solicitud al backend:', {
@@ -602,76 +669,76 @@ app.whenReady().then(async () => {
     }
   });
 
-  // Handlers para Home Assistant
-  ipcMain.handle("home-assistant-unlock", async () => {
-    try {
-      const haService = getHomeAssistantService();
-      
-      // Intentar con WebSocket primero
-      if (haService.getConnectionStatus()) {
-        const result = await haService.unlock();
-        return { success: true, method: 'websocket', result };
-      } else {
-        // Si WebSocket no está conectado, intentar con REST API
-        console.log('WebSocket no conectado, usando REST API');
-        const result = await haService.unlockViaRest();
-        return { success: true, method: 'rest', result };
-      }
-    } catch (error) {
-      console.error("Error al abrir chapa electrónica:", error);
-      return { success: false, error: error.message };
-    }
-  });
+  // Handlers para Home Assistant - COMENTADOS TEMPORALMENTE
+  // ipcMain.handle("home-assistant-unlock", async () => {
+  //   try {
+  //     const haService = getHomeAssistantService();
+  //     
+  //     // Intentar con WebSocket primero
+  //     if (haService.getConnectionStatus()) {
+  //       const result = await haService.unlock();
+  //       return { success: true, method: 'websocket', result };
+  //     } else {
+  //       // Si WebSocket no está conectado, intentar con REST API
+  //       console.log('WebSocket no conectado, usando REST API');
+  //       const result = await haService.unlockViaRest();
+  //       return { success: true, method: 'rest', result };
+  //     }
+  //   } catch (error) {
+  //     console.error("Error al abrir chapa electrónica:", error);
+  //     return { success: false, error: error.message };
+  //   }
+  // });
 
-  ipcMain.handle("home-assistant-lock", async () => {
-    try {
-      const haService = getHomeAssistantService();
-      
-      if (haService.getConnectionStatus()) {
-        const result = await haService.lock();
-        return { success: true, method: 'websocket', result };
-      } else {
-        // Fallback a REST API
-        const url = `${process.env.HA_BASE_URL}/api/services/lock/lock`;
-        const response = await axios.post(
-          url,
-          { entity_id: process.env.HA_LOCK_ENTITY },
-          {
-            headers: {
-              'Authorization': `Bearer ${process.env.HA_TOKEN}`,
-              'Content-Type': 'application/json'
-            }
-          }
-        );
-        return { success: true, method: 'rest', data: response.data };
-      }
-    } catch (error) {
-      console.error("Error al cerrar chapa electrónica:", error);
-      return { success: false, error: error.message };
-    }
-  });
+  // ipcMain.handle("home-assistant-lock", async () => {
+  //   try {
+  //     const haService = getHomeAssistantService();
+  //     
+  //     if (haService.getConnectionStatus()) {
+  //       const result = await haService.lock();
+  //       return { success: true, method: 'websocket', result };
+  //     } else {
+  //       // Fallback a REST API
+  //       const url = `${process.env.HA_BASE_URL}/api/services/lock/lock`;
+  //       const response = await axios.post(
+  //         url,
+  //         { entity_id: process.env.HA_LOCK_ENTITY },
+  //         {
+  //           headers: {
+  //             'Authorization': `Bearer ${process.env.HA_TOKEN}`,
+  //             'Content-Type': 'application/json'
+  //           }
+  //         }
+  //       );
+  //       return { success: true, method: 'rest', data: response.data };
+  //     }
+  //   } catch (error) {
+  //     console.error("Error al cerrar chapa electrónica:", error);
+  //     return { success: false, error: error.message };
+  //   }
+  // });
 
-  ipcMain.handle("home-assistant-get-status", async () => {
-    try {
-      const haService = getHomeAssistantService();
-      const status = await haService.getLockStatus();
-      return { success: true, status };
-    } catch (error) {
-      console.error("Error al obtener estado de la chapa:", error);
-      return { success: false, error: error.message };
-    }
-  });
+  // ipcMain.handle("home-assistant-get-status", async () => {
+  //   try {
+  //     const haService = getHomeAssistantService();
+  //     const status = await haService.getLockStatus();
+  //     return { success: true, status };
+  //   } catch (error) {
+  //     console.error("Error al obtener estado de la chapa:", error);
+  //     return { success: false, error: error.message };
+  //   }
+  // });
 
-  ipcMain.handle("home-assistant-connect", async () => {
-    try {
-      const haService = getHomeAssistantService();
-      await haService.connect();
-      return { success: true, connected: haService.getConnectionStatus() };
-    } catch (error) {
-      console.error("Error al conectar con Home Assistant:", error);
-      return { success: false, error: error.message };
-    }
-  });
+  // ipcMain.handle("home-assistant-connect", async () => {
+  //   try {
+  //     const haService = getHomeAssistantService();
+  //     await haService.connect();
+  //     return { success: true, connected: haService.getConnectionStatus() };
+  //   } catch (error) {
+  //     console.error("Error al conectar con Home Assistant:", error);
+  //     return { success: false, error: error.message };
+  //   }
+  // });
 
   // Handler para obtener usuario por ID (para login por QR)
   ipcMain.handle("get-usuario-by-id", async (event, id_usuario) => {
@@ -742,9 +809,9 @@ app.whenReady().then(async () => {
 });
 
 app.on("window-all-closed", () => {
-  // Cerrar conexión de Home Assistant antes de salir
-  const haService = getHomeAssistantService();
-  haService.disconnect();
+  // Cerrar conexión de Home Assistant antes de salir - COMENTADO TEMPORALMENTE
+  // const haService = getHomeAssistantService();
+  // haService.disconnect();
   
   if (process.platform !== "darwin") {
     app.quit();
