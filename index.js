@@ -147,113 +147,123 @@ app.whenReady().then(async () => {
     }
   });
 
-  ipcMain.on("print-qr-zpl", async (event, printerName, dataToPrint) => {
-    // let zplCode =
-    //     `
-    //     ^XA
-    //     ^CI28
-    //         ~SD30
-    //         ^CF0,40
-    //         ^FO130,30^FD${dataToPrint.nombre_producto}^FS
-    //         ^FO250,80^BQN,2,7^FN1
-    //         ^FH^FD   {"Productor":"${dataToPrint.productor}","CodSoftland":"${dataToPrint.producto}","FechaElab":"${dataToPrint.fecha_elaboracion}"}^FS
-    //         ^CF0,40
-    //         ^FO80,470^FD${dataToPrint.nombre_productor}^FS
-    //         ^FO450,470^FD${dataToPrint.fecha_elaboracion}^FS
-    //     ^XZ
-    // `
-
-    let finalZPL = "";
-    for (const item of dataToPrint) {
-      let cliente_dim = 40;
-      if (item.cliente.length > 15) {
-        cliente_dim = 25;
-      }
-
-      let productor_dim = 36;
-      let productor_x = 250;
-      if (item.productor.length > 16) {
-        productor_dim = 25;
-        productor_x = 190;
-      }
-
-      let centra_descr = 200;
-      let size = 43;
-      if (item.producto.length > 19 && item.producto.length < 25) {
-        centra_descr = 120;
-      } else if (item.producto.length >= 25 && item.producto.length < 29) {
-        centra_descr = 100;
-      } else if (item.producto.length >= 29) {
-        centra_descr = 50;
-        size = 30;
-      }
-
-      let zplCode = `
-                    ^XA
-                        ~SD30
-                        
-                        ^FO280,20^BQN,2,7^FN1
-                        ^FH^FD   {"1P":"${item.codigo_productor}","2C":"${
-        item.codigo
-      }","3F":"${new Date(item.fecha_elab).toLocaleDateString()}","4C":"${
-        item.rut_cliente
-      }","5O":"${item.numero_oc}"}^FS            
-                        ^CI28
-
-                        ^CF0,${size}
-                        ^FO${centra_descr},30^FD${item.producto}^FS
-
-
-                        ^CF0,20
-                        ^FO45,170^FDNUMERO OC:${
-                          item.numero_oc
-                        }^FS                  
-                        ^CF0,${cliente_dim}
-                        ^FO45,500^FD${item.cliente}^FS                
-                        ^FO580,500^FD${new Date(
-                          item.fecha_elab
-                        ).toLocaleDateString()}^FS
-
-                        ^CF0,${productor_dim}
-                        ^FO${productor_x},450^FD${
-        item.productor
-      }^FS                 
-                    ^XZ
-            `;
-      // Append the ZPL code for the specified quantity
-      for (let i = 0; i < item.cantidadEtiquetas; i++) {
-        finalZPL += zplCode;
-      }
+ipcMain.on("print-qr-zpl", async (event, printerName, dataToPrint) => {
+  let finalZPL = "";
+  for (const item of dataToPrint) {
+    // Generar el JSON para el QR con id_repuesto e id_bodega
+    const idRepuesto = parseInt(item.id_repuesto) || 0;
+    const idBodega = parseInt(item.id_bodega) || 0;
+    
+    // Construir el JSON SIN espacios extras y asegurando que esté completo
+    const qrJsonString = `{"id_repuesto":${idRepuesto},"id_bodega":${idBodega}}`;
+    
+    console.log('QR JSON generado:', qrJsonString);
+    console.log('QR JSON length:', qrJsonString.length);
+    console.log('QR JSON completo:', qrJsonString);
+    
+    // Configurar dimensiones del texto
+    const productoNombre = item.producto || item.nombre_repuesto || 'Repuesto';
+    const clienteNombre = item.cliente || item.nombre_bodega || 'Bodega';
+    const productorNombre = item.productor || 'Etiqueta';
+    
+    let cliente_dim = 40;
+    if (clienteNombre.length > 15) {
+      cliente_dim = 25;
     }
 
-    try {
-      printer.printDirect({
-        data: finalZPL,
-        printer: impresora_seleccionada.trim(),
-        type: "RAW", // ZPL es RAW
-        success: (jobId) => {
-          console.log(`Impresión enviada, ID: ${jobId}`);
-          // event.sender.send('print-status', { success: true, message: 'Impresión enviada correctamente.' });
-          return true;
-        },
-        error: (err) => {
-          console.error(`Error al imprimir: ${err}`);
-          // event.sender.send('print-status', { success: false, message: `Error al imprimir: ${err}` });
-          return err;
-        },
-      });
-      event.sender.send("print-status", {
-        success: true,
-        message: "Impresión enviada correctamente.",
-      });
-    } catch (error) {
-      console.error("Error al imprimir:", error);
-      event.sender.send("print-status", {
-        success: false,
-        message: `Error al imprimir: ${error.message}`,
-      });
+    let productor_dim = 36;
+    let productor_x = 250;
+    if (productorNombre.length > 16) {
+      productor_dim = 25;
+      productor_x = 190;
     }
-  });
+
+    let centra_descr = 200;
+    let size = 43;
+    if (productoNombre.length > 19 && productoNombre.length < 25) {
+      centra_descr = 120;
+    } else if (productoNombre.length >= 25 && productoNombre.length < 29) {
+      centra_descr = 100;
+    } else if (productoNombre.length >= 29) {
+      centra_descr = 50;
+      size = 30;
+    }
+    
+    // Calcular posición centrada para el QR
+    const qrSize = 180;
+    const labelWidth = 600;
+    const qrX = Math.floor((labelWidth - qrSize) / 2);
+    const qrY = 80;
+    const qrEndY = qrY + qrSize;
+    const textStartY = qrEndY + 20;
+    
+    const dateStr = new Date().toLocaleDateString();
+    
+    // SOLUCIÓN: Usar ^FH para habilitar el modo hexadecimal y codificar correctamente
+    // O mejor aún, asegurarse de que el JSON esté en el formato correcto
+    let zplCode = `^XA
+~SD30
+^CI28
+
+^CF0,${size}
+^FO${centra_descr},10^FD${productoNombre}^FS
+
+^FO${qrX},${qrY}^BQN,2,7
+^FDMA,${qrJsonString}^FS
+
+^CF0,18
+^FO45,${textStartY}^FDRepuesto ID: ${idRepuesto}^FS
+^CF0,${cliente_dim}
+^FO45,${textStartY + 30}^FD${clienteNombre}^FS
+^FO450,${textStartY + 30}^FD${dateStr}^FS
+
+^CF0,${productor_dim}
+^FO${productor_x},${textStartY + 60}^FD${productorNombre}^FS
+^XZ
+`;
+
+    // Agregar la cantidad de etiquetas solicitadas
+    for (let i = 0; i < item.cantidadEtiquetas; i++) {
+      finalZPL += zplCode;
+    }
+  }
+
+  // Log para depuración
+  if (finalZPL.length > 0) {
+    const zplPreview = finalZPL.substring(0, 500);
+    console.log('ZPL generado (primeros 500 caracteres):', zplPreview);
+    const qrLine = finalZPL.match(/\^FD.*?\^FS/);
+    if (qrLine) {
+      console.log('Línea QR encontrada en ZPL:', qrLine[0]);
+    }
+  }
+
+  try {
+    printer.printDirect({
+      data: finalZPL,
+      printer: impresora_seleccionada.trim(),
+      type: "RAW",
+      success: (jobId) => {
+        console.log(`Impresión enviada, ID: ${jobId}`);
+        return true;
+      },
+      error: (err) => {
+        console.error(`Error al imprimir: ${err}`);
+        return err;
+      },
+    });
+    event.sender.send("print-status", {
+      success: true,
+      message: "Impresión enviada correctamente.",
+    });
+  } catch (error) {
+    console.error("Error al imprimir:", error);
+    event.sender.send("print-status", {
+      success: false,
+      message: `Error al imprimir: ${error.message}`,
+    });
+  }
+});
 
   ipcMain.handle(
     "preview-zpl-qr",
@@ -446,6 +456,11 @@ app.whenReady().then(async () => {
 
   // Escuchar el evento del frontend para imprimir una etiqueta
   ipcMain.on("print-zpl", async (event, printerName, dataToPrint) => {
+    // Si dataToPrint es un array, tomar el primer elemento
+    if (Array.isArray(dataToPrint) && dataToPrint.length > 0) {
+      dataToPrint = dataToPrint[0];
+    }
+    
     let zplCode = "";
 
     switch (dataToPrint.cliente) {
@@ -506,29 +521,43 @@ app.whenReady().then(async () => {
 
     let finalZPL = "";
     // Append the ZPL code for the specified quantity
-    for (let i = 0; i < dataToPrint.cantidad; i++) {
+    const cantidad = dataToPrint.cantidadEtiquetas || dataToPrint.cantidad || 1;
+    for (let i = 0; i < cantidad; i++) {
       finalZPL += zplCode;
     }
 
     try {
+      const printerToUse = printerName?.trim() || impresora_seleccionada?.trim() || '';
+      console.log(`Intentando imprimir en: ${printerToUse}`);
+      console.log(`Longitud del ZPL: ${finalZPL.length} caracteres`);
+      console.log(`Cliente: ${dataToPrint.cliente}`);
+      
+      if (!printerToUse) {
+        throw new Error('No se especificó ninguna impresora');
+      }
+      
+      if (!finalZPL || finalZPL.trim().length === 0) {
+        throw new Error('El código ZPL está vacío');
+      }
+      
       printer.printDirect({
         data: finalZPL,
-        printer: impresora_seleccionada.trim(),
+        printer: printerToUse,
         type: "RAW", // ZPL es RAW
         success: (jobId) => {
-          console.log(`Impresión enviada, ID: ${jobId}`);
-          // event.sender.send('print-status', { success: true, message: 'Impresión enviada correctamente.' });
-          return true;
+          console.log(`Impresión enviada exitosamente, ID: ${jobId}`);
+          event.sender.send("print-status", {
+            success: true,
+            message: "Impresión enviada correctamente.",
+          });
         },
         error: (err) => {
           console.error(`Error al imprimir: ${err}`);
-          // event.sender.send('print-status', { success: false, message: `Error al imprimir: ${err}` });
-          return err;
+          event.sender.send("print-status", {
+            success: false,
+            message: `Error al imprimir: ${err}`,
+          });
         },
-      });
-      event.sender.send("print-status", {
-        success: true,
-        message: "Impresión enviada correctamente.",
       });
     } catch (error) {
       console.error("Error al imprimir:", error);
