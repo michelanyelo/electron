@@ -7,10 +7,10 @@ async function get_all_repuesto_bodegas() {
 
     const data = await database.db.sequelize.query(
       `
-             SELECT rb.id_repuesto_bodega, rb.id_repuesto, rb.id_bodega, rb.cantidad, r.nombre as 'nombre_repuesto', b.nombre as 'nombre_bodega' FROM [DB_MANTPURAHOJA_DEV2].[dbo].[Repuesto_bodegas] rb 
+             SELECT rb.id_repuesto_bodega, rb.id_repuesto, rb.id_bodega, rb.cantidad, r.nombre as 'nombre_repuesto', r.id_softland, b.nombre as 'nombre_bodega' FROM [DB_MANTPURAHOJA_DEV2].[dbo].[Repuesto_bodegas] rb 
              INNER JOIN [DB_MANTPURAHOJA_DEV2].dbo.Repuestos r ON rb.id_repuesto = r.id_repuesto AND r.estado = 1
              INNER JOIN [DB_MANTPURAHOJA_DEV2].dbo.Bodegas b ON rb.id_bodega = b.id_bodega
-             GROUP BY rb.id_repuesto_bodega, rb.id_repuesto, rb.id_bodega, rb.cantidad, r.nombre, b.nombre
+             GROUP BY rb.id_repuesto_bodega, rb.id_repuesto, rb.id_bodega, rb.cantidad, r.nombre, r.id_softland, b.nombre
              ORDER BY rb.id_repuesto_bodega
             `,
       {
