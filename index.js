@@ -148,28 +148,39 @@ app.whenReady().then(async () => {
   });
 
 ipcMain.on("print-qr-zpl", async (event, printerName, dataToPrint) => {
+  const labelWidth = 600;
   let finalZPL = "";
   for (const item of dataToPrint) {
-    // Generar el JSON para el QR con id_repuesto e id_bodega
     const idRepuesto = parseInt(item.id_repuesto) || 0;
     const idBodega = parseInt(item.id_bodega) || 0;
-    
-    // Construir el JSON SIN espacios extras y asegurando que esté completo
-    const qrJsonString = `{"id_repuesto":${idRepuesto},"id_bodega":${idBodega}}`;
-    
-    console.log('QR JSON generado:', qrJsonString);
-    console.log('QR JSON length:', qrJsonString.length);
-    console.log('QR JSON completo:', qrJsonString);
-    
-    // Configurar dimensiones del texto
-    const productoNombre = item.producto || item.nombre_repuesto || 'Repuesto';
-    const clienteNombre = item.cliente || item.nombre_bodega || 'Bodega';
-    const productorNombre = item.productor || 'Etiqueta';
-    
-    let cliente_dim = 40;
-    if (clienteNombre.length > 15) {
-      cliente_dim = 25;
-    }
+    const codigoProductor = String(item.codigo_productor ?? item.id_bodega ?? "");
+    const codigo = String(item.codigo ?? item.id_softland ?? item.id_repuesto ?? "");
+    const fechaElab = item.fecha_elab ? new Date(item.fecha_elab) : new Date();
+    const rutCliente = String(item.rut_cliente ?? "");
+    const numeroOc = String(item.numero_oc ?? "");
+
+    const productoNombre = item.producto || item.nombre_repuesto || "Repuesto";
+    const clienteNombre = item.cliente || item.nombre_bodega || "Bodega";
+    const productorNombre = item.productor || "Etiqueta";
+    const dateStr = fechaElab.toLocaleDateString();
+
+    // JSON para el QR (formato 1P, 2C, 3F, 4C, 5O)
+    const qrJsonObj = {
+      "1P": codigoProductor,
+      "2C": codigo,
+      "3F": dateStr,
+      "4C": rutCliente,
+      "5O": numeroOc,
+      "id_repuesto": idRepuesto,
+      "id_bodega": idBodega
+    };
+    const qrJsonString = JSON.stringify(qrJsonObj);
+
+    // Tamaño nombre bodega: un poco más grande, reducido solo si es muy largo
+    let cliente_dim = 34;
+    if (clienteNombre.length > 12) cliente_dim = 28;
+    if (clienteNombre.length > 18) cliente_dim = 24;
+    if (clienteNombre.length > 25) cliente_dim = 20;
 
     let productor_dim = 36;
     let productor_x = 250;
@@ -180,50 +191,43 @@ ipcMain.on("print-qr-zpl", async (event, printerName, dataToPrint) => {
 
     let centra_descr = 200;
     let size = 43;
-    if (productoNombre.length > 19 && productoNombre.length < 25) {
-      centra_descr = 120;
-    } else if (productoNombre.length >= 25 && productoNombre.length < 29) {
-      centra_descr = 100;
-    } else if (productoNombre.length >= 29) {
+    if (productoNombre.length > 19 && productoNombre.length < 25) centra_descr = 120;
+    else if (productoNombre.length >= 25 && productoNombre.length < 29) centra_descr = 100;
+    else if (productoNombre.length >= 29) {
       centra_descr = 50;
       size = 30;
     }
-    
-    // Calcular posición centrada para el QR
+
+    // QR en 280,95 (ancho ~180 → centro horizontal ≈ 370)
+    const qrY = 95;
     const qrSize = 180;
-    const labelWidth = 600;
-    const qrX = Math.floor((labelWidth - qrSize) / 2);
-    const qrY = 80;
-    const qrEndY = qrY + qrSize;
-    const textStartY = qrEndY + 20;
-    
-    const dateStr = new Date().toLocaleDateString();
-    
-    // SOLUCIÓN: Usar ^FH para habilitar el modo hexadecimal y codificar correctamente
-    // O mejor aún, asegurarse de que el JSON esté en el formato correcto
-    let zplCode = `^XA
+    const qrCenterX = 280 + Math.floor(qrSize / 2); // 370
+    // Bloque bodega/fecha: centrado con el QR + 1 cm a la derecha (≈80 dots a 203 dpi)
+    const shiftRight1cm = 80;
+    const fbStartX = qrCenterX - Math.floor(labelWidth / 2) + shiftRight1cm;
+    const bodegaY = 480;
+    const fechaY = 525;
+    const zplCode = `^XA
 ~SD30
+
+^FO280,${qrY}^BQN,2,7
+^FDMA,${qrJsonString}^FS
 ^CI28
 
 ^CF0,${size}
-^FO${centra_descr},10^FD${productoNombre}^FS
+^FO${centra_descr},30^FD${productoNombre}^FS
 
-^FO${qrX},${qrY}^BQN,2,7
-^FDMA,${qrJsonString}^FS
-
-^CF0,18
-^FO45,${textStartY}^FDRepuesto ID: ${idRepuesto}^FS
+^CF0,20
+^FO45,170^FDNUMERO OC:${numeroOc || "-"}^FS
 ^CF0,${cliente_dim}
-^FO45,${textStartY + 30}^FD${clienteNombre}^FS
-^FO450,${textStartY + 30}^FD${dateStr}^FS
-
-^CF0,${productor_dim}
-^FO${productor_x},${textStartY + 60}^FD${productorNombre}^FS
+^FO${fbStartX},${bodegaY}^FB${labelWidth},2,0,C^FD${clienteNombre}^FS
+^CF0,22
+^FO${fbStartX},${fechaY}^FB${labelWidth},1,0,C^FD${dateStr}^FS
 ^XZ
 `;
 
-    // Agregar la cantidad de etiquetas solicitadas
-    for (let i = 0; i < item.cantidadEtiquetas; i++) {
+    const n = Math.max(1, parseInt(item.cantidadEtiquetas, 10) || 1);
+    for (let i = 0; i < n; i++) {
       finalZPL += zplCode;
     }
   }
