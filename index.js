@@ -189,14 +189,23 @@ ipcMain.on("print-qr-zpl", async (event, printerName, dataToPrint) => {
       productor_x = 190;
     }
 
-    let centra_descr = 200;
-    let size = 43;
-    if (productoNombre.length > 19 && productoNombre.length < 25) centra_descr = 120;
-    else if (productoNombre.length >= 25 && productoNombre.length < 29) centra_descr = 100;
-    else if (productoNombre.length >= 29) {
-      centra_descr = 50;
-      size = 30;
-    }
+    // Nombre repuesto: 1 palabra → campo simple; más de 1 palabra → bloque ^FB (comportamientos independientes)
+    const isSingleWord = !productoNombre.includes(' ');
+    const productBlockXBase = 25;
+    const shiftLeft1cm = 80; // 1 cm a la izquierda (≈80 dots a 203 dpi)
+    // 3–4 cm a la derecha cuando son muchos caracteres (≈80 dots/cm a 203 dpi → 280 ≈ 3.5 cm)
+    const shiftRightLongName = 280;
+    // Solo aplicar desplazamiento derecho (3–4 cm) cuando hay varias palabras y texto largo
+    const productBlockX = Math.max(0, (!isSingleWord && productoNombre.length > 28 ? productBlockXBase + shiftRightLongName : productBlockXBase) - shiftLeft1cm);
+    const productBlockWidth = 550;
+    const productBlockMaxLines = 3;
+    let productSize = 38;
+    if (productoNombre.length > 25) productSize = 30;
+    if (productoNombre.length > 40) productSize = 24;
+
+    const productNameZpl = isSingleWord
+      ? `^FO${productBlockX},30^FD${productoNombre}^FS`
+      : `^FO${productBlockX},30^FB${productBlockWidth},${productBlockMaxLines},0,L^FD${productoNombre}^FS`;
 
     // QR en 280,95 (ancho ~180 → centro horizontal ≈ 370)
     const qrY = 95;
@@ -214,8 +223,8 @@ ipcMain.on("print-qr-zpl", async (event, printerName, dataToPrint) => {
 ^FDMA,${qrJsonString}^FS
 ^CI28
 
-^CF0,${size}
-^FO${centra_descr},30^FD${productoNombre}^FS
+^CF0,${productSize}
+${productNameZpl}
 
 ^CF0,20
 ^FO45,170^FDNUMERO OC:${numeroOc || "-"}^FS
