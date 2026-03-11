@@ -189,29 +189,19 @@ ipcMain.on("print-qr-zpl", async (event, printerName, dataToPrint) => {
       productor_x = 190;
     }
 
-    // Nombre repuesto: 1 palabra → campo simple; más de 1 palabra → bloque ^FB (comportamientos independientes)
-    const isSingleWord = !productoNombre.includes(' ');
-    const productBlockXBase = 25;
-    const shiftLeft1cm = 80; // 1 cm a la izquierda (≈80 dots a 203 dpi)
-    // 3–4 cm a la derecha cuando son muchos caracteres (≈80 dots/cm a 203 dpi → 280 ≈ 3.5 cm)
-    const shiftRightLongName = 280;
-    // Solo aplicar desplazamiento derecho (3–4 cm) cuando hay varias palabras y texto largo
-    const productBlockX = Math.max(0, (!isSingleWord && productoNombre.length > 28 ? productBlockXBase + shiftRightLongName : productBlockXBase) - shiftLeft1cm);
-    const productBlockWidth = 550;
-    const productBlockMaxLines = 3;
-    let productSize = 38;
-    if (productoNombre.length > 25) productSize = 30;
-    if (productoNombre.length > 40) productSize = 24;
+    const titleColWidth = 260;
+    const len = productoNombre.length;
+    let titleSize, titleMaxLines;
 
-    const productNameZpl = isSingleWord
-      ? `^FO${productBlockX},30^FD${productoNombre}^FS`
-      : `^FO${productBlockX},30^FB${productBlockWidth},${productBlockMaxLines},0,L^FD${productoNombre}^FS`;
+    if (len <= 12)      { titleSize = 40; titleMaxLines = 1; }
+    else if (len <= 18) { titleSize = 34; titleMaxLines = 1; }
+    else if (len <= 26) { titleSize = 28; titleMaxLines = 2; }
+    else if (len <= 40) { titleSize = 22; titleMaxLines = 3; }
+    else                { titleSize = 18; titleMaxLines = 4; }
 
-    // QR en 280,95 (ancho ~180 → centro horizontal ≈ 370)
     const qrY = 95;
     const qrSize = 180;
-    const qrCenterX = 280 + Math.floor(qrSize / 2); // 370
-    // Bloque bodega/fecha: centrado con el QR + 1 cm a la derecha (≈80 dots a 203 dpi)
+    const qrCenterX = 280 + Math.floor(qrSize / 2);
     const shiftRight1cm = 80;
     const fbStartX = qrCenterX - Math.floor(labelWidth / 2) + shiftRight1cm;
     const bodegaY = 480;
@@ -223,8 +213,8 @@ ipcMain.on("print-qr-zpl", async (event, printerName, dataToPrint) => {
 ^FDMA,${qrJsonString}^FS
 ^CI28
 
-^CF0,${productSize}
-${productNameZpl}
+^CF0,${titleSize}
+^FO330,30^FB${titleColWidth},${titleMaxLines},0,C,0^FD${productoNombre}^FS
 
 ^CF0,20
 ^FO45,170^FDNUMERO OC:${numeroOc || "-"}^FS
