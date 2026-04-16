@@ -13,7 +13,7 @@ const connect_db = () => {
         "sis_etiquetado",
         "SeT++26%*",
         {
-          // host: 'localhost',
+          // host: '192.168.5.243',
           host: "190.3.169.49",
           port: 1433,
           dialect: "mssql",
@@ -61,7 +61,7 @@ const connect_db_ptoazul = () => {
   return new Promise(async (resolve, reject) => {
     try {
       db.sequelize = new Sequelize("PUNTOAZUL", "sis_etiquetado", "SeT++26%*", {
-        // host: 'localhost',
+        // host: '192.168.5.243',
         host: "190.3.169.49",
         port: 1433,
         dialect: "mssql",
@@ -107,7 +107,7 @@ const disconnect_db_ptoazul = async () => {
 const connect_db_metrica_op = () => {
   return new Promise(async (resolve, reject) => {
     try {
-      db.sequelize = new Sequelize("DB_MANTPURAHOJA_DEV2", "sa", "$PuraHojaMant2024$", {
+      db.sequelize = new Sequelize("DB_MANTPURAHOJA_DEV2", "mantbd_user", "$PuraHojaMant2024$..", {
         host: "186.103.213.115",
         port: 50800,
         dialect: "mssql",

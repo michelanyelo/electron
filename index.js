@@ -1,6 +1,17 @@
 const { app, BrowserWindow, ipcMain } = require("electron");
 const path = require("path");
-const printer = require("@thesusheer/electron-printer");
+
+/** Solo Windows suele tener binario; en Linux el paquete puede no instalarse (optionalDependency). */
+let printer = null;
+try {
+  printer = require("@thesusheer/electron-printer");
+} catch (e) {
+  console.warn(
+    "[electron-printer] No disponible (normal en Linux sin build Windows):",
+    e.message
+  );
+}
+
 let mainWindow;
 const basePath =
   process.env.NODE_ENV === "development" ? __dirname : process.resourcesPath;
@@ -19,7 +30,7 @@ const { get_ot_by_id } = require("./services/data_ot");
 const { get_equipo_by_id } = require("./services/data_equipo");
 const { get_all_equipos } = require("./services/data_list_equipos");
 const { get_sugerencias_repuestos } = require("./services/data_sugerencias_repuestos");
-// const { getHomeAssistantService } = require("./services/homeAssistantService");
+const { getHomeAssistantService } = require("./services/homeAssistantService");
 const { getOrCreateBodegaId, getBodegaIdBySalaId } = require("./services/bodega_qr_service");
 
 let clientes;
@@ -71,15 +82,17 @@ app.whenReady().then(async () => {
   const repuesto_bodegas = await get_all_repuesto_bodegas();
   console.log(repuesto_bodegas);
 
-  // Inicializar Home Assistant Service - COMENTADO TEMPORALMENTE
-  // const haService = getHomeAssistantService();
-  // try {
-  //   await haService.connect();
-  //   console.log('Home Assistant conectado exitosamente');
-  // } catch (error) {
-  //   console.error('Error al conectar con Home Assistant:', error.message);
-  //   console.log('La aplicación continuará sin la integración de Home Assistant');
-  // }
+  const haService = getHomeAssistantService();
+  if (process.env.HA_BASE_URL && process.env.HA_TOKEN) {
+    try {
+      await haService.connect();
+      console.log("Home Assistant WebSocket conectado");
+    } catch (error) {
+      console.error("Home Assistant WebSocket no disponible, se usará REST:", error.message);
+    }
+  } else {
+    console.log("Home Assistant: variables HA_BASE_URL/HA_TOKEN no definidas; omitiendo WebSocket");
+  }
   // Escuchar el evento del frontend para obtener la lista de datos para formulario codigo de barras
   ipcMain.handle("get_data_codigo_barras", async () => {
     try {
@@ -125,12 +138,17 @@ app.whenReady().then(async () => {
   // Escuchar el evento del frontend para obtener la lista de impresoras
   ipcMain.handle("get-printers", async () => {
     try {
+      if (!printer) {
+        return [];
+      }
       const printers = await printer.getPrinters();
       const patronUSB = /USB.*/;
-      let impresoras_usb = printers.filter((impresora) =>
+      const impresoras_usb = printers.filter((impresora) =>
         patronUSB.test(impresora.portName)
       );
-      impresora_seleccionada = impresoras_usb[0].name;
+      if (impresoras_usb.length > 0) {
+        impresora_seleccionada = impresoras_usb[0].name;
+      }
 
       return printers;
     } catch (error) {
@@ -242,6 +260,14 @@ ipcMain.on("print-qr-zpl", async (event, printerName, dataToPrint) => {
   }
 
   try {
+    if (!printer) {
+      event.sender.send("print-status", {
+        success: false,
+        message:
+          "Impresión no disponible: módulo electron-printer no instalado (p. ej. Linux).",
+      });
+      return;
+    }
     printer.printDirect({
       data: finalZPL,
       printer: impresora_seleccionada.trim(),
@@ -542,7 +568,13 @@ ipcMain.on("print-qr-zpl", async (event, printerName, dataToPrint) => {
       if (!finalZPL || finalZPL.trim().length === 0) {
         throw new Error('El código ZPL está vacío');
       }
-      
+
+      if (!printer) {
+        throw new Error(
+          'Impresión no disponible: electron-printer no está instalado en este sistema'
+        );
+      }
+
       printer.printDirect({
         data: finalZPL,
         printer: printerToUse,
@@ -667,7 +699,7 @@ ipcMain.on("print-qr-zpl", async (event, printerName, dataToPrint) => {
 
       // Llamar al endpoint del backend para crear el consumo
       const response = await axios.post(
-        'http://localhost:3900/mantpurahoja/registro_inventario/addConcsumo_Repuesto_bodega',
+        'http://192.168.5.243:3900/mantpurahoja/registro_inventario/addConcsumo_Repuesto_bodega',
         {
           id_bodega: solicitud.id_bodega,
           id_repuesto: solicitud.id_repuesto,
@@ -701,76 +733,71 @@ ipcMain.on("print-qr-zpl", async (event, printerName, dataToPrint) => {
     }
   });
 
-  // Handlers para Home Assistant - COMENTADOS TEMPORALMENTE
-  // ipcMain.handle("home-assistant-unlock", async () => {
-  //   try {
-  //     const haService = getHomeAssistantService();
-  //     
-  //     // Intentar con WebSocket primero
-  //     if (haService.getConnectionStatus()) {
-  //       const result = await haService.unlock();
-  //       return { success: true, method: 'websocket', result };
-  //     } else {
-  //       // Si WebSocket no está conectado, intentar con REST API
-  //       console.log('WebSocket no conectado, usando REST API');
-  //       const result = await haService.unlockViaRest();
-  //       return { success: true, method: 'rest', result };
-  //     }
-  //   } catch (error) {
-  //     console.error("Error al abrir chapa electrónica:", error);
-  //     return { success: false, error: error.message };
-  //   }
-  // });
+  ipcMain.handle("home-assistant-unlock", async () => {
+    try {
+      const svc = getHomeAssistantService();
+      if (svc.getConnectionStatus()) {
+        const result = await svc.unlock();
+        return { success: true, method: "websocket", result };
+      }
+      console.log("Home Assistant: WebSocket no conectado, usando REST");
+      const result = await svc.unlockViaRest();
+      return { success: true, method: "rest", result };
+    } catch (error) {
+      console.error("Error al abrir chapa electrónica:", error);
+      return { success: false, error: error.message };
+    }
+  });
 
-  // ipcMain.handle("home-assistant-lock", async () => {
-  //   try {
-  //     const haService = getHomeAssistantService();
-  //     
-  //     if (haService.getConnectionStatus()) {
-  //       const result = await haService.lock();
-  //       return { success: true, method: 'websocket', result };
-  //     } else {
-  //       // Fallback a REST API
-  //       const url = `${process.env.HA_BASE_URL}/api/services/lock/lock`;
-  //       const response = await axios.post(
-  //         url,
-  //         { entity_id: process.env.HA_LOCK_ENTITY },
-  //         {
-  //           headers: {
-  //             'Authorization': `Bearer ${process.env.HA_TOKEN}`,
-  //             'Content-Type': 'application/json'
-  //           }
-  //         }
-  //       );
-  //       return { success: true, method: 'rest', data: response.data };
-  //     }
-  //   } catch (error) {
-  //     console.error("Error al cerrar chapa electrónica:", error);
-  //     return { success: false, error: error.message };
-  //   }
-  // });
+  ipcMain.handle("home-assistant-lock", async () => {
+    try {
+      const svc = getHomeAssistantService();
+      if (svc.getConnectionStatus()) {
+        const result = await svc.lock();
+        return { success: true, method: "websocket", result };
+      }
+      if (!process.env.HA_BASE_URL || !process.env.HA_TOKEN || !process.env.HA_LOCK_ENTITY) {
+        return { success: false, error: "Configuración Home Assistant incompleta (.env)" };
+      }
+      const url = `${process.env.HA_BASE_URL.replace(/\/$/, "")}/api/services/lock/lock`;
+      const response = await axios.post(
+        url,
+        { entity_id: process.env.HA_LOCK_ENTITY },
+        {
+          headers: {
+            Authorization: `Bearer ${process.env.HA_TOKEN}`,
+            "Content-Type": "application/json",
+          },
+        }
+      );
+      return { success: true, method: "rest", data: response.data };
+    } catch (error) {
+      console.error("Error al cerrar chapa electrónica:", error);
+      return { success: false, error: error.message };
+    }
+  });
 
-  // ipcMain.handle("home-assistant-get-status", async () => {
-  //   try {
-  //     const haService = getHomeAssistantService();
-  //     const status = await haService.getLockStatus();
-  //     return { success: true, status };
-  //   } catch (error) {
-  //     console.error("Error al obtener estado de la chapa:", error);
-  //     return { success: false, error: error.message };
-  //   }
-  // });
+  ipcMain.handle("home-assistant-get-status", async () => {
+    try {
+      const svc = getHomeAssistantService();
+      const status = await svc.getLockStatus();
+      return { success: true, status };
+    } catch (error) {
+      console.error("Error al obtener estado de la chapa:", error);
+      return { success: false, error: error.message };
+    }
+  });
 
-  // ipcMain.handle("home-assistant-connect", async () => {
-  //   try {
-  //     const haService = getHomeAssistantService();
-  //     await haService.connect();
-  //     return { success: true, connected: haService.getConnectionStatus() };
-  //   } catch (error) {
-  //     console.error("Error al conectar con Home Assistant:", error);
-  //     return { success: false, error: error.message };
-  //   }
-  // });
+  ipcMain.handle("home-assistant-connect", async () => {
+    try {
+      const svc = getHomeAssistantService();
+      await svc.connect();
+      return { success: true, connected: svc.getConnectionStatus() };
+    } catch (error) {
+      console.error("Error al conectar con Home Assistant:", error);
+      return { success: false, error: error.message };
+    }
+  });
 
   // Handler para obtener usuario por ID (para login por QR)
   ipcMain.handle("get-usuario-by-id", async (event, id_usuario) => {
@@ -841,9 +868,9 @@ ipcMain.on("print-qr-zpl", async (event, printerName, dataToPrint) => {
 });
 
 app.on("window-all-closed", () => {
-  // Cerrar conexión de Home Assistant antes de salir - COMENTADO TEMPORALMENTE
-  // const haService = getHomeAssistantService();
-  // haService.disconnect();
+  try {
+    getHomeAssistantService().disconnect();
+  } catch (_) {}
   
   if (process.platform !== "darwin") {
     app.quit();

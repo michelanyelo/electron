@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "start": "electron .",
+    "start": "cross-env ELECTRON_DISABLE_SANDBOX=1 electron .",
     "build": "ng build --base-href .",
     "dist": "electron-builder",
     "electron:start": "npm run build && npm run start"
@@ -32,12 +32,14 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
-    "@thesusheer/electron-printer": "^2.0.4",
     "axios": "^1.11.0",
     "dotenv": "^16.4.5",
     "mssql": "^11.0.1",
     "sequelize": "^6.37.7",
     "ws": "^8.18.0"
+  },
+  "optionalDependencies": {
+    "@thesusheer/electron-printer": "^2.0.4"
   },
   "devDependencies": {
     "concurrently": "^9.2.1",
