@@ -19,10 +19,10 @@ async function get_sugerencias_repuestos(id_equipo) {
         r.id_repuesto,
         r.nombre as nombre_repuesto,
         COUNT(orp.id_repuesto) as frecuencia
-      FROM [DB_MANTPURAHOJA_DEV2].[dbo].[Orden_trabajos] ot
-      INNER JOIN [DB_MANTPURAHOJA_DEV2].[dbo].[Ot_repuestos] orp 
+      FROM [DB_MANTPURAHOJA].[dbo].[Orden_trabajos] ot
+      INNER JOIN [DB_MANTPURAHOJA].[dbo].[Ot_repuestos] orp 
         ON ot.id_ot = orp.id_ot
-      INNER JOIN [DB_MANTPURAHOJA_DEV2].[dbo].[Repuestos] r 
+      INNER JOIN [DB_MANTPURAHOJA].[dbo].[Repuestos] r 
         ON orp.id_repuesto = r.id_repuesto
       WHERE ot.id_equipo = ${id_equipo}
       GROUP BY r.id_repuesto, r.nombre

@@ -15,7 +15,7 @@ async function get_ot_by_id(id_ot) {
         id_ot,
         nombre_ot,
         numero_ot
-      FROM [DB_MANTPURAHOJA_DEV2].[dbo].[Orden_trabajos]
+      FROM [DB_MANTPURAHOJA].[dbo].[Orden_trabajos]
       WHERE id_ot = ${id_ot}
     `, {
       type: database.db.queryTypes.SELECT,

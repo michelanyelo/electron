@@ -14,7 +14,7 @@ async function get_equipo_by_id(id_equipo) {
       SELECT 
         id_equipo,
         nombre
-      FROM [DB_MANTPURAHOJA_DEV2].[dbo].[Equipos]
+      FROM [DB_MANTPURAHOJA].[dbo].[Equipos]
       WHERE id_equipo = ${id_equipo}
     `, {
       type: database.db.queryTypes.SELECT,

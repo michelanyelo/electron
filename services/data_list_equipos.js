@@ -13,7 +13,7 @@ async function get_all_equipos() {
       SELECT 
         id_equipo,
         nombre
-      FROM [DB_MANTPURAHOJA_DEV2].[dbo].[Equipos]
+      FROM [DB_MANTPURAHOJA].[dbo].[Equipos]
       WHERE estado = 1
       ORDER BY nombre ASC
     `, {

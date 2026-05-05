@@ -5,9 +5,10 @@
   "main": "index.js",
   "scripts": {
     "start": "cross-env ELECTRON_DISABLE_SANDBOX=1 electron .",
-    "build": "ng build --base-href .",
-    "dist": "electron-builder",
-    "electron:start": "npm run build && npm run start"
+    "build:angular": "cd ../angular && npm run build -- --configuration development && rm -rf ../electron/build_angular && mkdir -p ../electron/build_angular && cp -r dist/sysmant_metrica_op/browser/. ../electron/build_angular/",
+    "dist": "electron-builder --linux AppImage",
+    "build:linux": "npm run build:angular && npm run dist",
+    "electron:start": "npm run build:angular && npm run start"
   },
   "build": {
     "appId": "com.tuempresa.tuapp",

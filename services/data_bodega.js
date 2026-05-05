@@ -6,7 +6,7 @@ async function get_all_bodegas() {
         await database.connect_db_metrica_op()
 
         const data = await database.db.sequelize.query(`
-            SELECT id_bodega, nombre FROM [DB_MANTPURAHOJA_DEV2].[dbo].[Bodegas]
+            SELECT id_bodega, nombre FROM [DB_MANTPURAHOJA].[dbo].[Bodegas]
         `, {
             type: database.db.queryTypes.SELECT,
             raw: true,

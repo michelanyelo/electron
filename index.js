@@ -1,5 +1,7 @@
 const { app, BrowserWindow, ipcMain } = require("electron");
 const path = require("path");
+const fs = require("fs");
+const dotenv = require("dotenv");
 
 /** Solo Windows suele tener binario; en Linux el paquete puede no instalarse (optionalDependency). */
 let printer = null;
@@ -44,6 +46,112 @@ let qr_data;
 
 let impresora_seleccionada = "";
 
+// Cargar variables de entorno:
+// - Primero: defaults probables (exeDir y el .env del proyecto empaquetado) SIN sobrescribir claves ya existentes.
+// - Después: .env en `process.cwd()` CON override, para que puedas corregir BACKEND_BASE_URL sin reempaquetar.
+(() => {
+  const loaded = [];
+
+  const load = (envPath, override) => {
+    try {
+      if (!fs.existsSync(envPath)) return;
+      dotenv.config({ path: envPath, override: !!override });
+      loaded.push(`${envPath}${override ? " (override)" : ""}`);
+    } catch {
+      // ignore
+    }
+  };
+
+  // Defaults
+  try {
+    if (app) {
+      const exeDir = path.dirname(app.getPath("exe"));
+      load(path.join(exeDir, ".env"), false);
+    }
+  } catch {
+    // ignore
+  }
+  load(path.join(__dirname, ".env"), false);
+
+  // Override local (recomendado junto al AppImage / desde la carpeta donde ejecutas)
+  load(path.join(process.cwd(), ".env"), true);
+
+  if (loaded.length > 0) {
+    console.log("Variables .env cargadas desde:", loaded.join(", "));
+  } else {
+    dotenv.config();
+  }
+
+  console.log("BACKEND_BASE_URL efectivo:", process.env.BACKEND_BASE_URL || "(no definido)");
+  const be = String(process.env.BACKEND_BASE_URL || "");
+  if (/:50800\b/i.test(be)) {
+    console.warn(
+      "[config] BACKEND_BASE_URL apunta a :50800. Ese puerto suele ser SQL Server; para HTTP/API normalmente NO corresponde. Verifica el .env en tu carpeta de ejecución (override) o el .env junto al AppImage."
+    );
+  }
+})();
+
+function resolveBackendUrl(pathOrUrl) {
+  const base = process.env.BACKEND_BASE_URL;
+  if (!base) {
+    throw new Error(
+      "BACKEND_BASE_URL no definido. Define por ejemplo: BACKEND_BASE_URL=\"http://<host>:3900\""
+    );
+  }
+  const raw = String(pathOrUrl ?? "");
+  if (/^https?:\/\//i.test(raw)) return raw;
+  const baseWithSlash = base.endsWith("/") ? base : `${base}/`;
+  const cleaned = raw.replace(/^\/+/, "");
+  return new URL(cleaned, baseWithSlash).toString();
+}
+
+/**
+ * Registrar IPC críticos ANTES de cualquier await.
+ * Si alguna carga inicial falla (DB, etc), igual debemos poder responder a Angular.
+ */
+function registerCoreIpcHandlers() {
+  // Evitar doble registro si hot-reload o re-ejecución
+  if (registerCoreIpcHandlers._registered) return;
+  registerCoreIpcHandlers._registered = true;
+
+  /**
+   * Proxy genérico para que Angular NO hardcodee IPs/puertos.
+   * Angular manda method + path; Electron main arma la URL final con BACKEND_BASE_URL.
+   */
+  ipcMain.handle("backend-request", async (_event, payload) => {
+    try {
+      const method = String(payload?.method || "GET").toUpperCase();
+      const pathOrUrl = payload?.path;
+      const data = payload?.data;
+      const headers =
+        payload?.headers && typeof payload.headers === "object" ? payload.headers : undefined;
+      const url = resolveBackendUrl(pathOrUrl);
+
+      const res = await axios.request({
+        method,
+        url,
+        data,
+        headers,
+      });
+
+      return res.data;
+    } catch (error) {
+      const status = error?.response?.status;
+      const responseData = error?.response?.data;
+      return {
+        success: false,
+        status,
+        error: error?.message || "Error backend-request",
+        data: responseData,
+      };
+    }
+  });
+
+  ipcMain.handle("get-backend-base-url", async () => {
+    return process.env.BACKEND_BASE_URL || null;
+  });
+}
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1200,
@@ -56,31 +164,58 @@ function createWindow() {
     },
     autoHideMenuBar: true,
   });
-  // Ruta al icono para la ventana
-
-  mainWindow.loadFile(
-    path.join(
-      __dirname,
-      "..",
-      "angular",
-      "dist",
-      "sysmant_metrica_op",
-      "browser",
-      "index.html"
-    )
+  // En desarrollo usa el build del proyecto Angular.
+  // En empaquetado, build_angular puede quedar dentro de app.asar.
+  const devIndexPath = path.join(
+    __dirname,
+    "..",
+    "angular",
+    "dist",
+    "sysmant_metrica_op",
+    "browser",
+    "index.html"
   );
-  // mainWindow.loadFile(path.join(__dirname, 'build_angular/index.html'));
+  const prodCandidates = [
+    path.join(process.resourcesPath, "build_angular", "index.html"),
+    path.join(process.resourcesPath, "app.asar", "build_angular", "index.html"),
+    path.join(__dirname, "build_angular", "index.html")
+  ];
+  const prodIndexPath =
+    prodCandidates.find((candidate) => fs.existsSync(candidate)) || prodCandidates[0];
+  const indexPath = app.isPackaged ? prodIndexPath : devIndexPath;
+  console.log("Cargando frontend desde:", indexPath);
+  mainWindow.loadFile(indexPath);
   // mainWindow.webContents.openDevTools(); // Descomenta para depurar
 }
 
 app.whenReady().then(async () => {
+  // Registrar handlers críticos primero
+  registerCoreIpcHandlers();
+
   createWindow();
-  await get_data_codigo_barras();
-  await get_data_codigo_qr();
-  const bodegas = await get_all_bodegas();
-  console.log(bodegas);
-  const repuesto_bodegas = await get_all_repuesto_bodegas();
-  console.log(repuesto_bodegas);
+  // No bloquear IPC si fallan cargas iniciales
+  try {
+    await get_data_codigo_barras();
+  } catch (e) {
+    console.error("Error get_data_codigo_barras:", e?.message || e);
+  }
+  try {
+    await get_data_codigo_qr();
+  } catch (e) {
+    console.error("Error get_data_codigo_qr:", e?.message || e);
+  }
+  try {
+    const bodegas = await get_all_bodegas();
+    console.log(bodegas);
+  } catch (e) {
+    console.error("Error get_all_bodegas:", e?.message || e);
+  }
+  try {
+    const repuesto_bodegas = await get_all_repuesto_bodegas();
+    console.log(repuesto_bodegas);
+  } catch (e) {
+    console.error("Error get_all_repuesto_bodegas:", e?.message || e);
+  }
 
   const haService = getHomeAssistantService();
   if (process.env.HA_BASE_URL && process.env.HA_TOKEN) {
@@ -156,6 +291,8 @@ app.whenReady().then(async () => {
       return [];
     }
   });
+
+  // Nota: backend-request y get-backend-base-url se registran en registerCoreIpcHandlers()
 
   ipcMain.handle("set-printer", async (event, printerName) => {
     try {
@@ -699,7 +836,7 @@ ipcMain.on("print-qr-zpl", async (event, printerName, dataToPrint) => {
 
       // Llamar al endpoint del backend para crear el consumo
       const response = await axios.post(
-        'http://192.168.5.243:3900/mantpurahoja/registro_inventario/addConcsumo_Repuesto_bodega',
+        resolveBackendUrl('/mantpurahoja/registro_inventario/addConcsumo_Repuesto_bodega'),
         {
           id_bodega: solicitud.id_bodega,
           id_repuesto: solicitud.id_repuesto,

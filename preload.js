@@ -42,4 +42,17 @@ contextBridge.exposeInMainWorld('electronAPI', {
     getBodegaQrId: (id_bodega) => ipcRenderer.invoke('get-bodega-qr-id', id_bodega),
     getBodegaBySalaId: (salaId) => ipcRenderer.invoke('get-bodega-by-sala-id', salaId),
 
+    /**
+     * Proxy genérico hacia el backend (la URL real se resuelve en Electron main).
+     * @param {string} method - GET|POST|PUT|PATCH|DELETE
+     * @param {string} path - Ruta relativa (por ej: "/mantpurahoja/login/") o URL absoluta
+     * @param {any} data - Body para métodos con payload
+     * @param {Record<string,string>} headers - Headers opcionales (por ej: { "x-token": token })
+     */
+    backendRequest: (method, path, data, headers) =>
+      ipcRenderer.invoke('backend-request', { method, path, data, headers }),
+
+    // Entrega la base URL de backend configurada en Electron (BACKEND_BASE_URL)
+    getBackendBaseUrl: () => ipcRenderer.invoke('get-backend-base-url'),
+
 });

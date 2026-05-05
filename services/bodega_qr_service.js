@@ -1,21 +1,30 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const { app } = require('electron');
 
-// Ruta al archivo donde se almacenarán las asociaciones ID-Bodega
-const STORAGE_FILE = path.join(__dirname, '..', 'data', 'bodega_qr_ids.json');
+function getStorageFilePath() {
+  // En app empaquetada, app.asar es de solo lectura.
+  // userData siempre es escribible por usuario en Linux/Windows/macOS.
+  const writableBasePath = app.getPath('userData');
+  return path.join(writableBasePath, 'data', 'bodega_qr_ids.json');
+}
 
-// Asegurar que el directorio existe
-const dataDir = path.dirname(STORAGE_FILE);
-if (!fs.existsSync(dataDir)) {
-  fs.mkdirSync(dataDir, { recursive: true });
+function ensureStorageDir() {
+  const storageFile = getStorageFilePath();
+  const dataDir = path.dirname(storageFile);
+  if (!fs.existsSync(dataDir)) {
+    fs.mkdirSync(dataDir, { recursive: true });
+  }
+  return storageFile;
 }
 
 // Cargar datos desde el archivo
 function loadBodegaIds() {
+  const storageFile = ensureStorageDir();
   try {
-    if (fs.existsSync(STORAGE_FILE)) {
-      const data = fs.readFileSync(STORAGE_FILE, 'utf8');
+    if (fs.existsSync(storageFile)) {
+      const data = fs.readFileSync(storageFile, 'utf8');
       return JSON.parse(data);
     }
   } catch (error) {
@@ -26,8 +35,9 @@ function loadBodegaIds() {
 
 // Guardar datos en el archivo
 function saveBodegaIds(bodegaIds) {
+  const storageFile = ensureStorageDir();
   try {
-    fs.writeFileSync(STORAGE_FILE, JSON.stringify(bodegaIds, null, 2), 'utf8');
+    fs.writeFileSync(storageFile, JSON.stringify(bodegaIds, null, 2), 'utf8');
     return true;
   } catch (error) {
     console.error('Error al guardar IDs de bodegas:', error);

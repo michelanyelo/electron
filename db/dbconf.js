@@ -107,7 +107,7 @@ const disconnect_db_ptoazul = async () => {
 const connect_db_metrica_op = () => {
   return new Promise(async (resolve, reject) => {
     try {
-      db.sequelize = new Sequelize("DB_MANTPURAHOJA_DEV2", "mantbd_user", "$PuraHojaMant2024$..", {
+      db.sequelize = new Sequelize("DB_MANTPURAHOJA", "mantbd_user", "$PuraHojaMant2024$..", {
         host: "186.103.213.115",
         port: 50800,
         dialect: "mssql",

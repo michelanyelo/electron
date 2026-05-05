@@ -13,7 +13,7 @@ async function get_usuario_by_id(id_usuario) {
         username,
         correo,
         rol_name
-      FROM [DB_MANTPURAHOJA_DEV2].[dbo].[Usuarios]
+      FROM [DB_MANTPURAHOJA].[dbo].[Usuarios]
       WHERE id_usuario = ${id_usuario}
     `, {
       type: database.db.queryTypes.SELECT,
