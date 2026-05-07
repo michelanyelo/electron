@@ -45,6 +45,7 @@ let qr_productores;
 let qr_data;
 
 let impresora_seleccionada = "";
+const DEFAULT_BACKEND_BASE_URL = "http://192.168.1.59";
 
 // Cargar variables de entorno:
 // - Primero: defaults probables (exeDir y el .env del proyecto empaquetado) SIN sobrescribir claves ya existentes.
@@ -82,8 +83,12 @@ let impresora_seleccionada = "";
     dotenv.config();
   }
 
-  console.log("BACKEND_BASE_URL efectivo:", process.env.BACKEND_BASE_URL || "(no definido)");
-  const be = String(process.env.BACKEND_BASE_URL || "");
+  const effectiveBase = process.env.BACKEND_BASE_URL || DEFAULT_BACKEND_BASE_URL;
+  console.log(
+    "BACKEND_BASE_URL efectivo:",
+    process.env.BACKEND_BASE_URL || `(fallback ${DEFAULT_BACKEND_BASE_URL})`
+  );
+  const be = String(effectiveBase || "");
   if (/:50800\b/i.test(be)) {
     console.warn(
       "[config] BACKEND_BASE_URL apunta a :50800. Ese puerto suele ser SQL Server; para HTTP/API normalmente NO corresponde. Verifica el .env en tu carpeta de ejecución (override) o el .env junto al AppImage."
@@ -92,12 +97,7 @@ let impresora_seleccionada = "";
 })();
 
 function resolveBackendUrl(pathOrUrl) {
-  const base = process.env.BACKEND_BASE_URL;
-  if (!base) {
-    throw new Error(
-      "BACKEND_BASE_URL no definido. Define por ejemplo: BACKEND_BASE_URL=\"http://<host>:3900\""
-    );
-  }
+  const base = process.env.BACKEND_BASE_URL || DEFAULT_BACKEND_BASE_URL;
   const raw = String(pathOrUrl ?? "");
   if (/^https?:\/\//i.test(raw)) return raw;
   const baseWithSlash = base.endsWith("/") ? base : `${base}/`;
